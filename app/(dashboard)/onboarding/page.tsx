@@ -1,18 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DIAGNOSTIC_QUESTIONS, QUESTION_CATEGORIES } from "@/lib/questions";
 import { useAuth } from "@/lib/AuthContext";
+import { apiFetch } from "@/lib/apiClient";
 import { saveStrategy } from "@/lib/userService";
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!authLoading && !user) router.push("/sign-in");
+  }, [user, authLoading, router]);
 
   const current = DIAGNOSTIC_QUESTIONS[currentIndex];
   const totalQuestions = DIAGNOSTIC_QUESTIONS.length;
@@ -43,11 +48,7 @@ export default function OnboardingPage() {
 
     try {
       // Send all answers to the Claude API route
-      const response = await fetch("/api/generate-strategy", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers, userId: user?.uid }),
-      });
+      const response = await apiFetch("/api/generate-strategy", { answers });
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}));

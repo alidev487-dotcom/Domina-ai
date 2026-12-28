@@ -1,38 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { publishToWordPress, type WordPressCredentials } from "@/lib/publishers/wordpress";
-import { publishToGhost, type GhostCredentials } from "@/lib/publishers/ghost";
-import { publishViaWebhook, type WebhookCredentials } from "@/lib/publishers/webhook";
+import { loadConnection, publish } from "@/lib/server/connections";
+import { errorResponse, HttpError, readJson, requireString, requireUser } from "@/lib/server/http";
+import { takeQuota } from "@/lib/server/rateLimit";
 
 export async function POST(req: NextRequest) {
   try {
-    const { platform, credentials, title, content, slug, excerpt } = await req.json() as {
-      platform: string;
-      credentials: Record<string, string>;
-      title: string;
-      content: string;
-      slug: string;
-      excerpt?: string;
+    const userId = await requireUser(req);
+    const body = await readJson(req);
+    const post = {
+      title: requireString(body.title, "Title", 300),
+      content: requireString(body.content, "Content", 200_000),
+      slug: requireString(body.slug, "Slug", 200),
+      excerpt: body.excerpt ? requireString(body.excerpt, "Excerpt", 1000) : undefined,
     };
-
-    const post = { title, content, slug, excerpt };
-    let result;
-
-    switch (platform) {
-      case "wordpress":
-        result = await publishToWordPress(credentials as unknown as WordPressCredentials, post);
-        break;
-      case "ghost":
-        result = await publishToGhost(credentials as unknown as GhostCredentials, post);
-        break;
-      case "webhook":
-        result = await publishViaWebhook(credentials as unknown as WebhookCredentials, post);
-        break;
-      default:
-        return NextResponse.json({ success: false, error: "Unknown platform" }, { status: 400 });
-    }
-
-    return NextResponse.json(result);
+    // The site and its password come from the user's saved connection, never from the browser.
+    const connection = await loadConnection(userId);
+    if (!connection) throw new HttpError(400, "Connect your website first.");
+    await takeQuota(userId, "outbound");
+    return NextResponse.json(await publish(connection, post));
   } catch (err) {
-    return NextResponse.json({ success: false, error: String(err) }, { status: 500 });
+    return errorResponse(err, "Could not publish the page.");
   }
 }

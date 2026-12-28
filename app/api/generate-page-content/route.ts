@@ -1,17 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import Anthropic from "@anthropic-ai/sdk";
-
-const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+import { errorResponse, readJson, requireString, requireUser } from "@/lib/server/http";
+import { takeQuota } from "@/lib/server/rateLimit";
 
 export async function POST(req: NextRequest) {
+  let giveBack: (() => Promise<void>) | undefined;
   try {
-    const { businessName, category, pageType, pageTitle, architectureContext } = await req.json() as {
-      businessName: string;
-      category: string;
-      pageType: string;
-      pageTitle: string;
-      architectureContext?: string;
-    };
+    const userId = await requireUser(req);
+    const body = await readJson(req);
+    const businessName = requireString(body.businessName, "Business name", 300);
+    const category = requireString(body.category, "Category", 500);
+    const pageType = requireString(body.pageType, "Page type", 100);
+    const pageTitle = requireString(body.pageTitle, "Page title", 300);
+    const architectureContext = body.architectureContext
+      ? requireString(body.architectureContext, "Strategy context", 2000)
+      : "";
+
+    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+    giveBack = await takeQuota(userId, "page");
 
     const message = await anthropic.messages.create({
       model: "claude-opus-4-5",
@@ -45,6 +51,7 @@ Return ONLY the HTML content — no explanations, no markdown, no code fences.`,
     const content = message.content[0].type === "text" ? message.content[0].text : "";
     return NextResponse.json({ content });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    await giveBack?.();
+    return errorResponse(err, "Content generation failed. Please try again.");
   }
 }

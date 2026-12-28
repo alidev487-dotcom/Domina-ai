@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
-import { saveConnection, loadConnection } from "@/lib/userService";
+import { apiFetch, loadConnection } from "@/lib/apiClient";
 
 type Platform = "wordpress" | "ghost" | "webhook" | "";
 
@@ -68,14 +68,16 @@ export default function ConnectPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!user) { router.push("/sign-in"); return; }
-    loadConnection(user.uid).then((data) => {
-      if (data) {
-        setPlatform(data.platform as Platform);
-        setCredentials(data.credentials);
-        setSaved(true);
-      }
-      setLoadingConn(false);
-    });
+    loadConnection()
+      .then((data) => {
+        if (data) {
+          setPlatform(data.platform as Platform);
+          setCredentials(data.settings);
+          setSaved(true);
+        }
+      })
+      .catch((err: Error) => setTestResult({ ok: false, message: err.message }))
+      .finally(() => setLoadingConn(false));
   }, [user, authLoading, router]);
 
   function setField(key: string, value: string) {
@@ -95,11 +97,7 @@ export default function ConnectPage() {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await fetch("/api/test-connection", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ platform, credentials }),
-      });
+      const res = await apiFetch("/api/test-connection", { platform, credentials });
       const data = await res.json() as { success: boolean; message: string };
       setTestResult({ ok: data.success, message: data.message });
     } catch {
@@ -112,9 +110,16 @@ export default function ConnectPage() {
   async function handleSave() {
     if (!user) return;
     setSaving(true);
-    await saveConnection(user.uid, { platform, credentials });
-    setSaved(true);
-    setSaving(false);
+    try {
+      const res = await apiFetch("/api/connection", { platform, credentials });
+      const data = await res.json() as { error?: string };
+      if (!res.ok) throw new Error(data.error || "Could not save your connection.");
+      setSaved(true);
+    } catch (err) {
+      setTestResult({ ok: false, message: err instanceof Error ? err.message : "Could not save your connection." });
+    } finally {
+      setSaving(false);
+    }
   }
 
   const selectedPlatform = PLATFORMS.find((p) => p.id === platform);
@@ -202,6 +207,11 @@ export default function ConnectPage() {
             {/* Fields */}
             <div className="mb-6 bg-white rounded-xl border border-gray-200 p-6">
               <p className="text-sm font-semibold text-gray-700 mb-4">2. Enter credentials</p>
+              {saved && (
+                <p className="text-xs text-gray-500 mb-4">
+                  Your password or key is stored encrypted and is never shown again. To change this connection, enter it again.
+                </p>
+              )}
 
               {platform === "wordpress" && (
                 <div className="space-y-4">
