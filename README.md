@@ -4,7 +4,7 @@ A web app that turns a 20-question business questionnaire into a content strateg
 
 ## Tech stack
 
-Next.js 14 (App Router), TypeScript, Tailwind CSS, Firebase Authentication, Cloud Firestore, Claude API.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Firebase Authentication, Cloud Firestore, Claude API.
 
 ## Setup
 
@@ -14,7 +14,7 @@ Next.js 14 (App Router), TypeScript, Tailwind CSS, Firebase Authentication, Clou
 4. Deploy the database rules: `npx firebase-tools deploy --only firestore:rules --project <project-id>`
 5. `npm run dev`, then open http://localhost:3000
 
-Run the tests with `npm test` (Node.js 22.18 or newer).
+Run the tests with `npm test` (Node.js 24.12 or newer).
 
 ## API routes
 
