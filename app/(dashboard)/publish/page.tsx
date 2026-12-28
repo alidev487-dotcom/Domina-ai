@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/AuthContext";
-import { loadStrategy, loadConnection, savePublishedPage, getUserPlan } from "@/lib/userService";
+import { apiFetch, loadConnection, type ConnectionView } from "@/lib/apiClient";
+import { loadStrategy, savePublishedPage, getUserPlan } from "@/lib/userService";
 
 type Strategy = {
   businessName?: string;
@@ -14,11 +15,6 @@ type Strategy = {
     architecture?: string;
     executionSequence?: string;
   };
-};
-
-type Connection = {
-  platform: string;
-  credentials: Record<string, string>;
 };
 
 type TierJob = {
@@ -53,7 +49,7 @@ export default function PublishPage() {
   const { user, loading: authLoading } = useAuth();
 
   const [strategy, setStrategy] = useState<Strategy | null>(null);
-  const [connection, setConnection] = useState<Connection | null>(null);
+  const [connection, setConnection] = useState<ConnectionView | null>(null);
   const [loading, setLoading] = useState(true);
   const [tierStates, setTierStates] = useState<Record<string, TierState>>({});
   const [isPro, setIsPro] = useState(false);
@@ -64,7 +60,7 @@ export default function PublishPage() {
 
     Promise.all([
       loadStrategy(user.uid),
-      loadConnection(user.uid),
+      loadConnection().catch((err) => { console.error(err); return null; }),
       getUserPlan(user.uid),
     ]).then(([stratData, connData, plan]) => {
       if (stratData?.strategy) setStrategy(stratData.strategy as Strategy);
@@ -147,16 +143,12 @@ export default function PublishPage() {
     // Step 1: Generate content
     let content = "";
     try {
-      const genRes = await fetch("/api/generate-page-content", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          businessName: strategy.businessName || "Business",
-          category: strategy.category || "industry",
-          pageType: job.pageType,
-          pageTitle: title,
-          architectureContext: strategy.sections?.architecture?.slice(0, 500),
-        }),
+      const genRes = await apiFetch("/api/generate-page-content", {
+        businessName: strategy.businessName || "Business",
+        category: strategy.category || "industry",
+        pageType: job.pageType,
+        pageTitle: title,
+        architectureContext: strategy.sections?.architecture?.slice(0, 500),
       });
       const genData = await genRes.json() as { content?: string; error?: string };
       if (!genRes.ok || genData.error) {
@@ -172,17 +164,11 @@ export default function PublishPage() {
     // Step 2: Publish
     setTierField(job.tier, { status: "publishing" });
     try {
-      const pubRes = await fetch("/api/publish-page", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          platform: connection.platform,
-          credentials: connection.credentials,
-          title,
-          content,
-          slug,
-          excerpt: `${strategy.category || ""} — published by DominanceKit`,
-        }),
+      const pubRes = await apiFetch("/api/publish-page", {
+        title,
+        content,
+        slug,
+        excerpt: `${strategy.category || ""} — published by DominanceKit`,
       });
       const pubData = await pubRes.json() as { success: boolean; url?: string; error?: string };
 
@@ -275,7 +261,7 @@ export default function PublishPage() {
               <h1 className="text-2xl font-bold text-gray-900">Generate &amp; Publish</h1>
               <p className="text-gray-500 text-sm mt-1">
                 Claude writes each page. DominanceKit publishes it to{" "}
-                <strong>{connection.credentials.siteUrl || connection.credentials.endpointUrl || "your site"}</strong>{" "}
+                <strong>{connection.settings.siteUrl || connection.settings.endpointUrl || "your site"}</strong>{" "}
                 automatically.
               </p>
             </div>

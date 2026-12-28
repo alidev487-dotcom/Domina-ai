@@ -57,27 +57,6 @@ export async function loadStrategy(
   return snap.data() as { answers: Record<number, string>; strategy: Record<string, unknown> };
 }
 
-// ─── Save Connection ──────────────────────────────────────────────────────────
-export async function saveConnection(
-  userId: string,
-  connection: { platform: string; credentials: Record<string, string> }
-): Promise<void> {
-  await setDoc(doc(db, "connections", userId), {
-    ...connection,
-    updatedAt: serverTimestamp(),
-  });
-}
-
-// ─── Load Connection ──────────────────────────────────────────────────────────
-export async function loadConnection(
-  userId: string
-): Promise<{ platform: string; credentials: Record<string, string> } | null> {
-  const snap = await getDoc(doc(db, "connections", userId));
-  if (!snap.exists()) return null;
-  const data = snap.data();
-  return { platform: data.platform as string, credentials: data.credentials as Record<string, string> };
-}
-
 // ─── Save Published Page ──────────────────────────────────────────────────────
 export async function savePublishedPage(
   userId: string,

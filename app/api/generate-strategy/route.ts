@@ -1,21 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { NextRequest, NextResponse } from "next/server";
 import { DIAGNOSTIC_QUESTIONS } from "@/lib/questions";
+import { errorResponse, HttpError, readJson, requireUser } from "@/lib/server/http";
+import { takeQuota } from "@/lib/server/rateLimit";
 
-// ─── In-memory rate limiter (1 successful generation per user per 24 hours) ───
-const rateLimitMap = new Map<string, number>(); // userId -> timestamp of last success
-
-const RATE_LIMIT_MS = 24 * 60 * 60 * 1000; // 24 hours
-
-function isRateLimited(userId: string): boolean {
-  const last = rateLimitMap.get(userId);
-  if (!last) return false;
-  return Date.now() - last < RATE_LIMIT_MS;
-}
-
-function recordGeneration(userId: string): void {
-  rateLimitMap.set(userId, Date.now());
-}
+const MAX_ANSWER_LENGTH = 5000;
 
 // Robustly extract a JSON object from Claude's response regardless of wrapping
 function extractJSON(text: string): unknown | null {
@@ -48,9 +37,10 @@ function getAnthropicClient() {
 }
 
 export async function POST(req: NextRequest) {
+  let giveBack: (() => Promise<void>) | undefined;
   try {
-    const body = await req.json();
-    const { answers, userId } = body as { answers: Record<number, string>; userId?: string };
+    const userId = await requireUser(req);
+    const { answers } = await readJson(req) as { answers?: Record<number, unknown> };
 
     if (!answers || typeof answers !== "object") {
       return NextResponse.json(
@@ -59,21 +49,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Rate limit: authenticated users only get 1 generation per 24 hours
-    if (userId && isRateLimited(userId)) {
-      return NextResponse.json(
-        { error: "You've already generated a strategy in the last 24 hours. Please wait before regenerating." },
-        { status: 429 }
-      );
-    }
-
     // Build the formatted Q&A string for Claude
     const formattedAnswers = DIAGNOSTIC_QUESTIONS.map((q) => {
-      const answer = answers[q.id]?.trim() || "(not answered)";
+      const raw = answers[q.id];
+      const answer = (typeof raw === "string" && raw.trim()) || "(not answered)";
+      if (answer.length > MAX_ANSWER_LENGTH) throw new HttpError(400, `The answer to question ${q.id} is too long.`);
       return `Q${q.id}. [${q.category}] ${q.question}\nAnswer: ${answer}`;
     }).join("\n\n");
 
     const client = getAnthropicClient();
+    giveBack = await takeQuota(userId, "strategy");
 
     const systemPrompt = `You are a strategic advisor building a complete AI-native dominance architecture for a specific business. 
 The person has answered 20 diagnostic questions. Your job is to translate those answers into a complete, executable architecture.
@@ -118,24 +103,19 @@ Return a JSON object with these exact keys:
       .join("");
 
     // Robustly extract JSON from Claude's response
-    let strategy = extractJSON(responseText);
+    const strategy = extractJSON(responseText);
     if (!strategy) {
       // Last resort: return a parse error that the client can act on
+      await giveBack();
       return NextResponse.json(
         { error: "Strategy generation failed — Claude did not return valid JSON. Please try again." },
         { status: 502 }
       );
     }
 
-    // Record successful generation for rate limiting
-    if (userId) recordGeneration(userId);
-
     return NextResponse.json(strategy);
-  } catch (error: unknown) {
-    console.error("Strategy generation error:", error);
-    const message =
-      error instanceof Error ? error.message : "Failed to generate strategy.";
-    const status = (error as { status?: number })?.status ?? 500;
-    return NextResponse.json({ error: message }, { status });
+  } catch (err) {
+    await giveBack?.();
+    return errorResponse(err, "Failed to generate strategy. Please try again.");
   }
 }

@@ -1,133 +1,42 @@
-# DominanceKit — SaaS App
+# DominanceKit
 
-AI-native category dominance for any business. Makes ChatGPT, Claude, and Perplexity recommend your business by automatically building hundreds of optimized content pages on your website.
+A web app that turns a 20-question business questionnaire into a content strategy with the Claude API, then writes pages and publishes them to the user's website (WordPress, Ghost or a webhook).
 
----
+## Tech stack
 
-## What This App Does
+Next.js 14 (App Router), TypeScript, Tailwind CSS, Firebase Authentication, Cloud Firestore, Claude API.
 
-1. User signs up and answers 20 diagnostic questions about their business
-2. Claude AI generates a complete 6-tier content strategy
-3. AI agent publishes content to their website automatically
-4. User monitors progress on a live dashboard
+## Setup
 
----
+1. `npm install`
+2. Copy `.env.example` to `.env.local` and fill in the values. The comments say where to find each one.
+3. In the Firebase console, turn on Email/Password sign-in and create a Firestore database.
+4. Deploy the database rules: `npx firebase-tools deploy --only firestore:rules --project <project-id>`
+5. `npm run dev`, then open http://localhost:3000
 
-## Project Structure
+Run the tests with `npm test` (Node.js 22.18 or newer).
 
-```
-dominance-saas/
-├── app/
-│   ├── page.tsx                        ← Landing page
-│   ├── layout.tsx                      ← Root layout
-│   ├── globals.css                     ← Global styles
-│   ├── (auth)/
-│   │   ├── sign-up/page.tsx            ← Sign up page
-│   │   └── sign-in/page.tsx            ← Sign in page
-│   ├── (dashboard)/
-│   │   ├── onboarding/page.tsx         ← 20-question diagnostic
-│   │   └── dashboard/page.tsx          ← Main dashboard
-│   └── api/
-│       └── generate-strategy/route.ts  ← Claude API integration
-├── components/
-│   └── landing/
-│       ├── Navbar.tsx
-│       ├── Hero.tsx
-│       ├── HowItWorks.tsx
-│       ├── Features.tsx
-│       ├── Pricing.tsx
-│       └── Footer.tsx
-├── lib/
-│   ├── questions.ts                    ← All 20 diagnostic questions
-│   └── utils.ts                        ← Utility functions
-├── .env.example                        ← Environment variable template
-├── package.json
-├── tailwind.config.ts
-└── tsconfig.json
-```
+## API routes
 
----
+All routes need a Firebase ID token in the `Authorization: Bearer` header.
 
-## Setup Instructions
-
-### Step 1 — Install Node.js
-Download and install from: https://nodejs.org (choose LTS version)
-
-### Step 2 — Install dependencies
-Open a terminal in this folder and run:
-```bash
-npm install
-```
-
-### Step 3 — Create your environment file
-Copy `.env.example` to `.env.local`:
-```bash
-cp .env.example .env.local
-```
-
-### Step 4 — Get your API keys and fill in `.env.local`
-
-| Key | Where to get it |
+| Route | What it does |
 |---|---|
-| `ANTHROPIC_API_KEY` | https://console.anthropic.com → API Keys |
-| `NEXT_PUBLIC_SUPABASE_URL` | https://supabase.com → Your project → Settings → API |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Same as above |
-| `STRIPE_SECRET_KEY` | https://dashboard.stripe.com/apikeys |
+| `POST /api/generate-strategy` | Creates a strategy from the answers (1 per user in 24 hours) |
+| `POST /api/generate-page-content` | Writes one page (20 per user in 24 hours) |
+| `GET, POST /api/connection` | Reads or saves the website connection |
+| `POST /api/test-connection` | Tests website credentials |
+| `POST /api/publish-page` | Publishes a page to the saved website |
 
-### Step 5 — Run the development server
-```bash
-npm run dev
-```
+## Security
 
-Open http://localhost:3000 in your browser.
+- **Sign-in:** the server verifies the ID token and takes the user id from it, never from the request body.
+- **Website credentials:** encrypted with AES-256-GCM on the server and never sent back to the browser.
+- **Requests to user websites:** only public HTTPS addresses. Private networks and cloud metadata addresses are blocked when the connection is made, and redirects are not followed.
+- **Rate limits:** stored in Firestore, so they survive restarts and are shared by all server instances.
+- **Database rules:** `firestore.rules` limits each user to their own data. Users cannot change their own plan or read stored credentials.
 
----
+## Not done yet
 
-## Pages
-
-| URL | What It Is |
-|---|---|
-| `/` | Landing page (sales page) |
-| `/sign-up` | User registration |
-| `/sign-in` | User login |
-| `/onboarding` | 20-question diagnostic form |
-| `/dashboard` | Main user dashboard |
-
----
-
-## Tech Stack
-
-| Layer | Technology |
-|---|---|
-| Framework | Next.js 14 (App Router) |
-| Styling | Tailwind CSS |
-| Language | TypeScript |
-| AI | Anthropic Claude API |
-| Database | Supabase (PostgreSQL) — to be connected |
-| Payments | Stripe — to be connected |
-| Hosting | Vercel (recommended) |
-
----
-
-## Next Steps to Complete the App
-
-1. **Connect Supabase** — store user accounts and strategy data in a real database
-2. **Add real authentication** — use Clerk or Supabase Auth instead of the mock login
-3. **Connect Stripe** — add subscription billing for the 3 pricing tiers
-4. **Add Manus/agent integration** — connect to the content publishing agent
-5. **Add email notifications** — send daily summaries via Resend or SendGrid
-6. **Deploy to Vercel** — push to GitHub and connect to Vercel for live hosting
-
----
-
-## Deployment (Vercel)
-
-1. Push this folder to a GitHub repository
-2. Go to https://vercel.com → New Project → Import your repo
-3. Add your environment variables in Vercel's project settings
-4. Deploy — Vercel handles everything automatically
-
----
-
-## License
-Private project. All rights reserved.
+- Payments: the pricing page is a design only, and plans are changed by hand in Firestore.
+- Email verification at sign-up.
